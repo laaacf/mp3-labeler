@@ -9,6 +9,8 @@
 import musicbrainzngs
 from typing import Optional, Dict, List
 import time
+import requests
+from io import BytesIO
 
 
 class MetadataFetcher:
@@ -24,6 +26,11 @@ class MetadataFetcher:
             "1.0",
             "https://github.com/yourusername/mp3-labeler"
         )
+
+        # HTTP请求头
+        self.headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        }
 
     def search_metadata(self, title: str, artist: Optional[str] = None) -> Dict[str, any]:
         """
@@ -176,6 +183,64 @@ class MetadataFetcher:
                 'success': False,
                 'error': f'获取发行详情失败: {str(e)}'
             }
+
+    def download_cover_image(self, cover_url: str) -> Optional[bytes]:
+        """
+        下载封面图片
+
+        Args:
+            cover_url: 封面图片URL
+
+        Returns:
+            图片二进制数据，失败返回None
+        """
+        if not cover_url:
+            return None
+
+        try:
+            response = requests.get(
+                cover_url,
+                headers=self.headers,
+                timeout=15
+            )
+
+            if response.status_code == 200:
+                # 检查是否是有效的图片
+                content_type = response.headers.get('Content-Type', '')
+
+                if content_type.startswith('image/'):
+                    return response.content
+                else:
+                    return None
+
+            return None
+
+        except Exception as e:
+            print(f'  ⚠️  下载封面失败: {str(e)}')
+            return None
+
+    def get_image_mime_type(self, image_data: bytes) -> str:
+        """
+        根据图片数据判断MIME类型
+
+        Args:
+            image_data: 图片二进制数据
+
+        Returns:
+            MIME类型（image/jpeg, image/png等）
+        """
+        # 检查图片文件头
+        if image_data.startswith(b'\xFF\xD8\xFF'):
+            return 'image/jpeg'
+        elif image_data.startswith(b'\x89\x50\x4E\x47'):
+            return 'image/png'
+        elif image_data.startswith(b'GIF89a') or image_data.startswith(b'GIF87a'):
+            return 'image/gif'
+        elif image_data.startswith(b'BM'):
+            return 'image/bmp'
+        else:
+            # 默认返回JPEG
+            return 'image/jpeg'
 
 
 # 测试代码

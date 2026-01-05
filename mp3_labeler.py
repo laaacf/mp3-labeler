@@ -98,7 +98,7 @@ class MP3Labeler:
             return True
 
         # 步骤1: 从文件名提取信息
-        print("\n[1/5] 从文件名提取信息...")
+        print("\n[1/6] 从文件名提取信息...")
         parsed_info = self.parser.parse_filename(filename)
 
         print(f"  歌名: {parsed_info['title']}")
@@ -110,7 +110,7 @@ class MP3Labeler:
         artist = parsed_info['artist']
 
         if parsed_info['confidence'] == 'low':
-            print("\n[2/5] 文件名识别置信度低，尝试音频指纹识别...")
+            print("\n[2/6] 文件名识别置信度低，尝试音频指纹识别...")
             fingerprint_result = self.fingerprinter.identify_song(mp3_file)
 
             if fingerprint_result['success']:
@@ -151,8 +151,12 @@ class MP3Labeler:
                         return False
 
         # 步骤3: 获取完整元数据
-        print(f"\n[3/5] 获取完整元数据...")
+        print(f"\n[3/6] 获取完整元数据...")
         metadata = self.metadata_fetcher.search_metadata(title, artist)
+
+        # 初始化封面相关变量
+        cover_data = None
+        cover_mime = None
 
         if metadata['success']:
             print(f"  专辑: {metadata['album'] or '未知'}")
@@ -172,7 +176,7 @@ class MP3Labeler:
             }
 
         # 步骤4: 获取歌词
-        print(f"\n[4/5] 获取歌词...")
+        print(f"\n[4/6] 获取歌词...")
         lyrics_result = self.lyrics_fetcher.fetch_lyrics(title, artist or '')
 
         if lyrics_result['success']:
@@ -182,8 +186,22 @@ class MP3Labeler:
             print(f"  ⚠️  歌词获取失败")
             lyrics = None
 
-        # 步骤5: 让用户确认并写入标签
-        print(f"\n[5/5] 准备写入ID3标签...")
+        # 步骤5: 下载封面图片
+        print(f"\n[5/6] 下载专辑封面...")
+
+        if metadata.get('cover_url'):
+            cover_data = self.metadata_fetcher.download_cover_image(metadata['cover_url'])
+
+            if cover_data:
+                cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
+                print(f"  ✓ 封面下载成功（格式: {cover_mime}）")
+            else:
+                print(f"  ⚠️  封面下载失败")
+        else:
+            print(f"  ⚠️  未找到封面URL")
+
+        # 步骤6: 让用户确认并写入标签
+        print(f"\n[6/6] 准备写入ID3标签...")
 
         # 组装元数据
         final_metadata = {
@@ -208,7 +226,12 @@ class MP3Labeler:
 
         # 写入ID3标签
         try:
-            self.id3_handler.write_tags(mp3_file, final_metadata)
+            self.id3_handler.write_tags(
+                mp3_file,
+                final_metadata,
+                cover_data=cover_data,
+                cover_mime=cover_mime
+            )
             print(f"\n✓ ID3标签写入成功！")
             self.stats['success'] += 1
             return True

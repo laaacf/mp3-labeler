@@ -6,7 +6,7 @@ ID3标签读写模块
 读取和写入MP3文件的ID3标签
 """
 
-from mutagen.id3 import ID3, ID3v2_3, TIT2, TPE1, TALB, TCON, TDRC, TRCK, USLT, TORY, TYER
+from mutagen.id3 import ID3, ID3v2_3, TIT2, TPE1, TALB, TCON, TDRC, TRCK, USLT, TORY, TYER, APIC
 from mutagen.mp3 import MP3
 from typing import Dict, Optional, List
 import os
@@ -98,7 +98,7 @@ class ID3Handler:
         except Exception as e:
             raise Exception(f'读取ID3标签失败: {str(e)}')
 
-    def write_tags(self, mp3_file: str, metadata: Dict[str, Optional[str]]) -> bool:
+    def write_tags(self, mp3_file: str, metadata: Dict[str, Optional[str]], cover_data: Optional[bytes] = None, cover_mime: Optional[str] = None) -> bool:
         """
         写入ID3标签到MP3文件
 
@@ -112,6 +112,8 @@ class ID3Handler:
                 - year: 年份
                 - track: 音轨号
                 - lyrics: 歌词（纯文本或LRC格式）
+            cover_data: 封面图片二进制数据（可选）
+            cover_mime: 封面图片MIME类型（如 'image/jpeg'）（可选）
 
         Returns:
             是否成功写入
@@ -165,6 +167,20 @@ class ID3Handler:
                     lang='eng',
                     desc='',
                     text=lyrics
+                )
+
+            # 写入封面图片
+            if cover_data and cover_mime:
+                # 删除所有现有的封面帧
+                tags.delall('APIC')
+
+                # 添加新的封面帧
+                tags['APIC'] = APIC(
+                    encoding=3,  # UTF-8
+                    mime=cover_mime,
+                    type=3,  # 3 = cover front（封面）
+                    desc='',
+                    data=cover_data
                 )
 
             # 保存修改
