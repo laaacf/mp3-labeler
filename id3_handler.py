@@ -6,7 +6,7 @@ ID3标签读写模块
 读取和写入MP3文件的ID3标签
 """
 
-from mutagen.id3 import ID3, ID3v2_3, TIT2, TPE1, TALB, TCON, TDRC, TRCK, USLT, TORY, TYER, APIC
+from mutagen.id3 import ID3, TIT2, TPE1, TALB, TCON, TDRC, TRCK, USLT, TORY, TYER, APIC
 from mutagen.mp3 import MP3
 from typing import Dict, Optional, List
 import os
@@ -17,7 +17,6 @@ class ID3Handler:
 
     def __init__(self):
         """初始化ID3处理器"""
-        self.id3_version = ID3v2_3
         self.encoding = 3  # 3 = UTF-16 (with BOM)
 
     def read_tags(self, mp3_file: str) -> Dict[str, Optional[str]]:

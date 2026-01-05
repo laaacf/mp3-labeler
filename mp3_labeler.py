@@ -23,14 +23,16 @@ from human_review import HumanReviewer
 class MP3Labeler:
     """MP3标签规范化处理器"""
 
-    def __init__(self, auto_mode: bool = False):
+    def __init__(self, auto_mode: bool = False, force_mode: bool = False):
         """
         初始化MP3标签处理器
 
         Args:
             auto_mode: 自动模式（跳过人工审核）
+            force_mode: 强制模式（重新处理已有标签的文件）
         """
         self.auto_mode = auto_mode
+        self.force_mode = force_mode
 
         # 初始化各个模块
         self.parser = FilenameParser()
@@ -91,11 +93,14 @@ class MP3Labeler:
         print(f"处理: {filename}")
         print(f"{'─'*60}")
 
-        # 检查文件是否已有有效标签
+        # 检查文件是否已有有效标签（强制模式下跳过检查）
         if self.id3_handler.has_valid_tags(mp3_file):
-            print("✓ 文件已有有效的ID3标签，跳过处理")
-            self.stats['skipped'] += 1
-            return True
+            if self.force_mode:
+                print("ℹ️  文件已有ID3标签，强制模式将重新处理")
+            else:
+                print("✓ 文件已有有效的ID3标签，跳过处理")
+                self.stats['skipped'] += 1
+                return True
 
         # 步骤1: 从文件名提取信息
         print("\n[1/6] 从文件名提取信息...")
@@ -271,6 +276,9 @@ def main():
   # 自动模式（跳过人工确认）
   python mp3_labeler.py -d /path/to/music --auto
 
+  # 强制模式（重新处理已有标签的文件）
+  python mp3_labeler.py -d /path/to/music --force
+
   # 处理单个文件
   python mp3_labeler.py -f song.mp3
         '''
@@ -293,10 +301,16 @@ def main():
         help='自动模式，跳过人工确认'
     )
 
+    parser.add_argument(
+        '--force',
+        action='store_true',
+        help='强制模式，重新处理已有标签的文件'
+    )
+
     args = parser.parse_args()
 
     # 创建处理器
-    labeler = MP3Labeler(auto_mode=args.auto)
+    labeler = MP3Labeler(auto_mode=args.auto, force_mode=args.force)
 
     # 处理文件或目录
     if args.file:
