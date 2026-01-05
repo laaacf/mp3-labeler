@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+文件名解析模块
+从MP3文件名中提取歌曲信息
+支持格式：
+1. "歌手-歌名" 或 "歌名-歌手"
+2. "数字. 歌名" (如 "01. 等你等到我心痛")
+3. "数字. 歌手-歌名"
+4. 纯歌名或纯歌手名
+"""
+
+import re
+from typing import Optional, Dict, List
+
+
+class FilenameParser:
+    """文件名解析器"""
+
+    def __init__(self):
+        # 常见分隔符
+        self.separators = ['-', '—', '_', '–', '｜']
+
+    def parse_filename(self, filename: str) -> Dict[str, Optional[str]]:
+        """
+        解析文件名，提取歌曲信息
+
+        Args:
+            filename: MP3文件名（不包含路径和扩展名）
+
+        Returns:
+            包含歌曲信息的字典：
+            {
+                'title': 歌曲标题,
+                'artist': 歌手名,
+                'confidence': 置信度 (high/medium/low),
+                'original': 原始文件名
+            }
+        """
+        # 移除.mp3扩展名
+        name = filename.replace('.mp3', '').strip()
+
+        # 尝试不同的解析模式
+        result = self._try_pattern_with_number(name)
+        if result:
+            return result
+
+        result = self._try_pattern_with_separator(name)
+        if result:
+            return result
+
+        # 无法解析，返回原始文件名
+        return {
+            'title': name,
+            'artist': None,
+            'confidence': 'low',
+            'original': name
+        }
+
+    def _try_pattern_with_number(self, filename: str) -> Optional[Dict]:
+        """
+        尝试解析带数字序号的格式
+        如: "01. 等你等到我心痛" 或 "01. 陈奕迅-十年"
+        """
+        # 匹配开头的数字序号
+        pattern = r'^(\d+)[\.\s]+(.+)$'
+        match = re.match(pattern, filename)
+
+        if match:
+            track_num = match.group(1)
+            remaining = match.group(2).strip()
+
+            # 尝试从剩余部分提取歌手和歌名
+            result = self._split_by_separator(remaining)
+
+            if result['title'] and result['artist']:
+                return {
+                    'title': result['title'],
+                    'artist': result['artist'],
+                    'confidence': 'high',
+                    'original': filename
+                }
+
+            # 只有歌名
+            return {
+                'title': remaining,
+                'artist': None,
+                'confidence': 'medium',
+                'original': filename
+            }
+
+        return None
+
+    def _try_pattern_with_separator(self, filename: str) -> Optional[Dict]:
+        """
+        尝试解析带分隔符的格式
+        如: "陈奕迅-十年" 或 "十年-陈奕迅"
+        """
+        result = self._split_by_separator(filename)
+
+        if result['title'] and result['artist']:
+            return {
+                'title': result['title'],
+                'artist': result['artist'],
+                'confidence': 'high',
+                'original': filename
+            }
+
+        # 只有歌名或歌手
+        if result['title']:
+            return {
+                'title': result['title'],
+                'artist': None,
+                'confidence': 'medium',
+                'original': filename
+            }
+
+        return None
+
+    def _split_by_separator(self, text: str) -> Dict[str, Optional[str]]:
+        """
+        使用分隔符分割文本
+        判断哪部分是歌手，哪部分是歌名
+        """
+        for sep in self.separators:
+            if sep in text:
+                parts = text.split(sep)
+                parts = [p.strip() for p in parts if p.strip()]
+
+                if len(parts) >= 2:
+                    # 判断哪部分是歌手名（通常较短）
+                    part1, part2 = parts[0], parts[1]
+
+                    # 简单启发式规则：较短的可能是歌手名
+                    if len(part1) < len(part2) and len(part1) <= 10:
+                        return {
+                            'title': part2,
+                            'artist': part1
+                        }
+                    else:
+                        return {
+                            'title': part1,
+                            'artist': part2
+                        }
+
+        # 没有分隔符，返回原始文本作为歌名
+        return {
+            'title': text,
+            'artist': None
+        }
+
+
+# 测试代码
+if __name__ == '__main__':
+    parser = FilenameParser()
+
+    # 测试用例
+    test_cases = [
+        "陈奕迅-十年.mp3",
+        "十年-陈奕迅.mp3",
+        "01. 等你等到我心痛.mp3",
+        "01. 张学友-吻别.mp3",
+        "青花瓷.mp3",
+        "周杰伦_晴天.mp3"
+    ]
+
+    print("文件名解析测试：\n")
+    for case in test_cases:
+        result = parser.parse_filename(case)
+        print(f"文件名: {case}")
+        print(f"  歌名: {result['title']}")
+        print(f"  歌手: {result['artist'] or '未识别'}")
+        print(f"  置信度: {result['confidence']}\n")

@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+音乐元数据获取模块
+使用MusicBrainz API获取完整的音乐信息
+包括：专辑、歌手、风格、发行年份等
+"""
+
+import musicbrainzngs
+from typing import Optional, Dict, List
+import time
+
+
+class MetadataFetcher:
+    """音乐元数据获取器"""
+
+    def __init__(self):
+        """
+        初始化元数据获取器
+        """
+        # 设置MusicBrainz应用信息
+        musicbrainzngs.set_useragent(
+            "mp3-labeler",
+            "1.0",
+            "https://github.com/yourusername/mp3-labeler"
+        )
+
+    def search_metadata(self, title: str, artist: Optional[str] = None) -> Dict[str, any]:
+        """
+        搜索并获取音乐元数据
+
+        Args:
+            title: 歌曲标题
+            artist: 歌手名（可选）
+
+        Returns:
+            元数据字典：
+            {
+                'success': 是否成功,
+                'title': 歌曲标题,
+                'artist': 歌手名,
+                'album': 专辑名,
+                'year': 发行年份,
+                'genre': 音乐风格,
+                'track_number': 音轨号,
+                'cover_url': 封面图片URL,
+                'candidates': 候选列表
+            }
+        """
+        try:
+            # 构建搜索查询
+            query = f'recording:"{title}"'
+            if artist:
+                query += f' AND artist:"{artist}"'
+
+            # 搜索录音
+            result = musicbrainzngs.search_recordings(
+                query=query,
+                limit=10
+            )
+
+            if not result.get('recording-list'):
+                return {
+                    'success': False,
+                    'error': '未找到匹配的录音'
+                }
+
+            # 解析搜索结果
+            candidates = []
+            for recording in result['recording-list']:
+                metadata = self._parse_recording(recording)
+                candidates.append(metadata)
+
+            # 返回最佳匹配
+            best_match = candidates[0]
+
+            return {
+                'success': True,
+                **best_match,
+                'candidates': candidates
+            }
+
+        except Exception as e:
+            return {
+                'success': False,
+                'error': f'元数据获取失败: {str(e)}'
+            }
+
+    def _parse_recording(self, recording: Dict) -> Dict[str, any]:
+        """
+        解析MusicBrainz录音信息
+
+        Args:
+            recording: MusicBrainz录音数据
+
+        Returns:
+            解析后的元数据
+        """
+        metadata = {
+            'title': recording.get('title', ''),
+            'artist': '',
+            'album': '',
+            'year': '',
+            'genre': '',
+            'track_number': '',
+            'cover_url': ''
+        }
+
+        # 提取歌手信息
+        if 'artist-credit' in recording:
+            artists = []
+            for credit in recording['artist-credit']:
+                if 'artist' in credit:
+                    artists.append(credit['artist'].get('name', ''))
+            metadata['artist'] = ', '.join(artists)
+
+        # 提取专辑信息（选择最早的发行版本）
+        if 'release-list' in recording:
+            releases = recording['release-list']
+
+            # 按发行日期排序，选择最早的
+            sorted_releases = sorted(
+                releases,
+                key=lambda r: r.get('date', '9999')
+            )
+
+            if sorted_releases:
+                earliest_release = sorted_releases[0]
+                metadata['album'] = earliest_release.get('title', '')
+                metadata['year'] = earliest_release.get('date', '')[:4]  # 只取年份
+
+                # 提取音轨号
+                if 'medium-list' in earliest_release:
+                    for medium in earliest_release['medium-list']:
+                        if 'track-list' in medium:
+                            for track in medium['track-list']:
+                                if track.get('recording', {}).get('id') == recording.get('id'):
+                                    metadata['track_number'] = track.get('number', '')
+                                    break
+
+        # 提取封面图片URL
+        # 注意：MusicBrainz本身不提供封面，需要使用Cover Art Archive
+        if 'release-list' in recording and recording['release-list']:
+            release_id = recording['release-list'][0].get('id')
+            if release_id:
+                metadata['cover_url'] = f"https://coverartarchive.org/release/{release_id}/front"
+
+        return metadata
+
+    def get_release_details(self, release_id: str) -> Dict[str, any]:
+        """
+        获取发行版本的详细信息
+
+        Args:
+            release_id: MusicBrainz发行ID
+
+        Returns:
+            发行详情字典
+        """
+        try:
+            # 添加延迟以避免API速率限制
+            time.sleep(1)
+
+            release = musicbrainzngs.get_release_by_id(
+                release_id,
+                includes=['artist-credits', 'recordings', 'release-groups']
+            )
+
+            return {
+                'success': True,
+                'data': release
+            }
+
+        except Exception as e:
+            return {
+                'success': False,
+                'error': f'获取发行详情失败: {str(e)}'
+            }
+
+
+# 测试代码
+if __name__ == '__main__':
+    import sys
+
+    fetcher = MetadataFetcher()
+
+    if len(sys.argv) >= 2:
+        title = sys.argv[1]
+        artist = sys.argv[2] if len(sys.argv) >= 3 else None
+
+        print(f"搜索: {title} - {artist or '未知歌手'}\n")
+        result = fetcher.search_metadata(title, artist)
+
+        if result['success']:
+            print("✓ 获取成功！")
+            print(f"歌名: {result['title']}")
+            print(f"歌手: {result['artist']}")
+            print(f"专辑: {result['album']}")
+            print(f"年份: {result['year']}")
+            print(f"音轨: {result['track_number']}")
+        else:
+            print(f"✗ 获取失败: {result['error']}")
+    else:
+        print("用法: python metadata_fetcher.py <歌名> [歌手]")

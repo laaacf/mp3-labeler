@@ -1,0 +1,19 @@
+# MP3标签规范化工具 - 依赖包
+
+# ID3标签处理
+mutagen>=1.47.0
+
+# 音频指纹识别
+pyacoustid>=1.2.0
+
+# 音乐元数据API
+musicbrainzngs>=0.7.1
+
+# HTTP请求
+requests>=2.31.0
+
+# 歌词获取（可选）
+lyricsgenius>=3.5.0
+
+# 进度显示
+tqdm>=4.66.0
