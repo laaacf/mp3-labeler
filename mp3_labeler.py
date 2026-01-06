@@ -237,23 +237,37 @@ class MP3Labeler:
         # 步骤6: 让用户确认并写入标签
         print(f"\n[6/7] 准备写入ID3标签...")
 
-        # 提取原始文件名中的括号内容（电影、电视剧等说明）
+        # 提取原始文件名中的括号内容（电影、电视剧、版本信息等）
         # 从原始文件名提取括号信息（用于写入专辑字段）
         original_name = filename.replace('.mp3', '').replace('.MP3', '')
         _, bracket_info = self._extract_bracket_info(original_name)
+
+        # 判断括号内容类型
+        is_version_info = False
+        if bracket_info:
+            bracket_lower = bracket_info.lower()
+            version_keywords = ['remix', 'mix', 'edit', 'version', 'live', 'acoustic', 'instrumental']
+            is_version_info = any(keyword in bracket_lower for keyword in version_keywords)
 
         # 注意：歌名应该使用parsed_info['title']（已经被filename_parser清理过）
         # bracket_info用于写入专辑字段
 
         # 组装元数据
         album = metadata.get('album')
-        # 如果有括号内容且没有专辑信息，将括号内容作为专辑
-        if bracket_info and not album:
-            album = bracket_info
-        # 如果两者都有，可以合并（可选）
-        elif bracket_info and album:
-            # 这里选择保留专辑信息，也可以选择合并
-            pass
+
+        # 根据括号内容类型决定如何处理专辑信息
+        if bracket_info:
+            if is_version_info:
+                # 版本信息：总是合并到专辑字段
+                if album:
+                    # 合并专辑名和版本信息
+                    album = f"{album} {bracket_info}"
+                else:
+                    album = bracket_info
+            else:
+                # 说明性文字：只有在没有专辑信息时才使用
+                if not album:
+                    album = bracket_info
 
         final_metadata = {
             'title': metadata.get('title') or title,
@@ -405,7 +419,11 @@ class MP3Labeler:
 
     def _extract_bracket_info(self, title: str) -> tuple:
         """
-        从歌名中提取括号中的说明性信息
+        从歌名中提取括号中的信息
+
+        区分两种类型的括号内容：
+        1. 版本信息：(Remix)、(Live)、(Tiësto's AFTR:HRS remix) 等 - 作为专辑信息
+        2. 说明性文字：(电影《xxx》主题曲)、(翻唱) 等 - 可去除或作为专辑补充
 
         Args:
             title: 原始歌名
@@ -413,26 +431,42 @@ class MP3Labeler:
         Returns:
             (clean_title, bracket_info) 元组
             - clean_title: 去除括号后的歌名
-            - bracket_info: 括号中的内容（如果有）
+            - bracket_info: 括号中的内容（版本信息或说明性文字）
         """
         import re
 
-        # 匹配中文括号或英文括号中的内容
-        # 优先匹配电影、电视剧、综艺等说明
-        patterns = [
-            r'[（(](电影|电视剧|综艺|动画|网剧).*?《(.+?)》.*?[）)]',
-            r'[（(](.+?)[）)]',  # 通用括号内容
+        # 版本信息关键词（大小写不敏感）
+        version_keywords = [
+            'remix', 'mix', 'edit', 'version', 'live',
+            'acoustic', 'instrumental', 'extended',
+            'original', 'radio', 'club', 'dance',
+            'studio', 'demo', 'alternate', 'bonus'
         ]
+
+        # 匹配所有括号内容（中文和英文括号）
+        pattern = r'[（(](.+?)[）)]'
+        matches = re.findall(pattern, title)
 
         bracket_info = None
         clean_title = title
 
-        for pattern in patterns:
-            match = re.search(pattern, title)
-            if match:
-                bracket_info = match.group(0)
-                clean_title = re.sub(pattern, '', title).strip()
-                break
+        if matches:
+            # 检查每个匹配的括号内容
+            for match in matches:
+                match_lower = match.lower()
+
+                # 检查是否包含版本关键词
+                is_version_info = any(keyword in match_lower for keyword in version_keywords)
+
+                # 检查是否是说明性文字（电影、电视剧等）
+                is_descriptive = any(word in match for word in ['电影', '电视剧', '综艺', '动画', '网剧', '主题曲', '片头曲', '片尾曲', '翻唱'])
+
+                if is_version_info or is_descriptive:
+                    # 版本信息或说明性文字，提取出来
+                    bracket_info = f"({match})"
+                    # 从歌名中去除这个括号
+                    clean_title = re.sub(r'[（(]' + re.escape(match) + r'[）)]', '', title).strip()
+                    break
 
         return clean_title, bracket_info
 
