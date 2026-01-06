@@ -78,8 +78,8 @@ class MetadataFetcher:
                 metadata = self._parse_recording(recording)
                 candidates.append(metadata)
 
-            # 返回最佳匹配
-            best_match = candidates[0]
+            # 选择最佳匹配：优先选择最早发行的原版
+            best_match = self._select_best_match(candidates)
 
             return {
                 'success': True,
@@ -92,6 +92,53 @@ class MetadataFetcher:
                 'success': False,
                 'error': f'元数据获取失败: {str(e)}'
             }
+
+    def _select_best_match(self, candidates: List[Dict]) -> Dict:
+        """
+        从候选列表中选择最佳匹配
+        优先级：
+        1. 知名歌手优先（避免选择翻唱版本）
+        2. 最早发行年份
+        3. 第一个候选
+
+        Args:
+            candidates: 候选列表
+
+        Returns:
+            最佳候选
+        """
+        if not candidates:
+            return {}
+
+        # 常见知名歌手列表（可以从文件配置）
+        # 这里列出一些华语乐坛的知名歌手
+        famous_artists = [
+            '张学友', '張學友', 'Jacky Cheung',
+            '刘德华', '劉德華', 'Andy Lau',
+            '陈奕迅', '陳奕迅', 'Eason Chan',
+            '王菲', 'Faye Wong',
+            '邓丽君', '鄧麗君', 'Teresa Teng',
+            '周杰伦', 'Jay Chou',
+            '李宗盛', 'Jonathan Lee',
+            '罗大佑', 'Lo Ta-yu'
+        ]
+
+        # 优先选择知名歌手
+        for candidate in candidates:
+            artist = candidate.get('artist', '')
+            if any(famous in artist for famous in famous_artists):
+                return candidate
+
+        # 如果没有知名歌手，过滤出有年份的候选
+        with_year = [c for c in candidates if c.get('year')]
+
+        if with_year:
+            # 按年份排序，选择最早的
+            sorted_by_year = sorted(with_year, key=lambda x: x.get('year', '9999'))
+            return sorted_by_year[0]
+        else:
+            # 如果都没有年份信息，返回第一个
+            return candidates[0]
 
     def _parse_recording(self, recording: Dict) -> Dict[str, any]:
         """
