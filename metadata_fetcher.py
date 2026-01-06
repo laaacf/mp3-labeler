@@ -304,13 +304,31 @@ class MetadataFetcher:
         if not artist_name:
             return None
 
+        # 如果有多个歌手（用顿号、逗号、&等分隔），只取第一个歌手
+        # 分隔符：、（中文顿号），（逗号），&（and符号），/（斜杠）
+        separators = ['、', ',', '，', '&', '/', ' feat. ', 'Feat.', ' FEAT ', 'feat ', ' with ']
+        primary_artist = artist_name
+
+        for sep in separators:
+            if sep in artist_name:
+                primary_artist = artist_name.split(sep)[0].strip()
+                break
+
+        # 如果提取的第一个歌手为空，使用原字符串
+        if not primary_artist:
+            primary_artist = artist_name
+
+        # 如果有多个歌手，显示正在使用第一个歌手搜索
+        if primary_artist != artist_name:
+            print(f"  ℹ️  使用第一歌手 '{primary_artist}' 搜索图片")
+
         try:
-            # 搜索艺人
+            # 搜索艺人（使用第一个歌手）
             import time
             time.sleep(1)  # 避免API速率限制
 
             result = musicbrainzngs.search_artists(
-                query=artist_name,
+                query=primary_artist,
                 limit=1
             )
 
