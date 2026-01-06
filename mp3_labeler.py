@@ -57,8 +57,8 @@ class MP3Labeler:
         Args:
             directory: 目录路径
         """
-        # 查找所有MP3文件
-        mp3_files = list(Path(directory).glob('**/*.mp3'))
+        # 查找所有MP3文件（包括大写扩展名.MP3）
+        mp3_files = list(Path(directory).glob('**/*.mp3')) + list(Path(directory).glob('**/*.MP3'))
 
         if not mp3_files:
             print(f"❌ 在 {directory} 中未找到MP3文件")

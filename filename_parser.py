@@ -37,25 +37,67 @@ class FilenameParser:
                 'original': 原始文件名
             }
         """
-        # 移除.mp3扩展名
-        name = filename.replace('.mp3', '').strip()
+        # 移除.mp3或.MP3扩展名
+        name = filename.replace('.mp3', '').replace('.MP3', '').strip()
 
         # 尝试不同的解析模式
         result = self._try_pattern_with_number(name)
         if result:
+            # 清理歌名：去除括号中的说明性文字
+            result['title'] = self._clean_title(result['title'])
             return result
 
         result = self._try_pattern_with_separator(name)
         if result:
+            # 清理歌名：去除括号中的说明性文字
+            result['title'] = self._clean_title(result['title'])
             return result
 
         # 无法解析，返回原始文件名
         return {
-            'title': name,
+            'title': self._clean_title(name),
             'artist': None,
             'confidence': 'low',
             'original': name
         }
+
+    def _clean_title(self, title: str) -> str:
+        """
+        清理歌名，去除说明性文字
+
+        去除的括号内容类型：
+        1. 电影主题曲说明： (电影《xxx》主题曲)
+        2. 电视剧说明： (电视剧《xxx》主题曲)
+        3. 综艺节目： (综艺《xxx》主题曲)
+        4. 其他说明： (翻唱)、(Live)等
+
+        Args:
+            title: 原始歌名
+
+        Returns:
+            清理后的歌名
+        """
+        import re
+
+        # 去除各种括号中的说明性文字
+        # 包括：中文括号（）和英文括号()
+        patterns = [
+            r'[（(](电影|电视剧|综艺|动画|网剧| OST|主题曲|片头曲|片尾曲|翻唱|Live|现场版|Remix|版本).*?[）)]',
+            r'[（(].*?[）)]$',  # 如果整个括号在结尾，直接去除
+        ]
+
+        cleaned = title
+        for pattern in patterns:
+            cleaned = re.sub(pattern, '', cleaned)
+
+        # 去除多余的空格
+        cleaned = cleaned.strip()
+
+        # 如果是纯空格，返回原标题
+        if not cleaned:
+            return title
+
+        return cleaned
 
     def _try_pattern_with_number(self, filename: str) -> Optional[Dict]:
         """
@@ -75,7 +117,7 @@ class FilenameParser:
 
             if result['title'] and result['artist']:
                 return {
-                    'title': result['title'],
+                    'title': self._clean_title(result['title']),
                     'artist': result['artist'],
                     'confidence': 'high',
                     'original': filename
@@ -83,7 +125,7 @@ class FilenameParser:
 
             # 只有歌名
             return {
-                'title': remaining,
+                'title': self._clean_title(remaining),
                 'artist': None,
                 'confidence': 'medium',
                 'original': filename
@@ -100,7 +142,7 @@ class FilenameParser:
 
         if result['title'] and result['artist']:
             return {
-                'title': result['title'],
+                'title': self._clean_title(result['title']),
                 'artist': result['artist'],
                 'confidence': 'high',
                 'original': filename
@@ -109,7 +151,7 @@ class FilenameParser:
         # 只有歌名或歌手
         if result['title']:
             return {
-                'title': result['title'],
+                'title': self._clean_title(result['title']),
                 'artist': None,
                 'confidence': 'medium',
                 'original': filename
