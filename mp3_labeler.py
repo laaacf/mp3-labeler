@@ -103,14 +103,14 @@ class MP3Labeler:
                 return True
 
         # 步骤0: 读取现有ID3标签并与文件名比对
-        print("\n[0/6] 读取现有ID3标签...")
+        print("\n[0/7] 读取现有ID3标签...")
         existing_tags = self.id3_handler.read_tags(mp3_file)
 
         print(f"  现有标签 - 歌名: {existing_tags.get('title') or '(空)'}")
         print(f"  现有标签 - 歌手: {existing_tags.get('artist') or '(空)'}")
 
         # 步骤1: 从文件名提取信息
-        print("\n[1/6] 从文件名提取信息...")
+        print("\n[1/7] 从文件名提取信息...")
         parsed_info = self.parser.parse_filename(filename)
 
         print(f"  文件名解析 - 歌名: {parsed_info['title']}")
@@ -237,11 +237,28 @@ class MP3Labeler:
         # 步骤6: 让用户确认并写入标签
         print(f"\n[6/7] 准备写入ID3标签...")
 
+        # 提取原始文件名中的括号内容（电影、电视剧等说明）
+        # 从原始文件名提取括号信息（用于写入专辑字段）
+        original_name = filename.replace('.mp3', '').replace('.MP3', '')
+        _, bracket_info = self._extract_bracket_info(original_name)
+
+        # 注意：歌名应该使用parsed_info['title']（已经被filename_parser清理过）
+        # bracket_info用于写入专辑字段
+
         # 组装元数据
+        album = metadata.get('album')
+        # 如果有括号内容且没有专辑信息，将括号内容作为专辑
+        if bracket_info and not album:
+            album = bracket_info
+        # 如果两者都有，可以合并（可选）
+        elif bracket_info and album:
+            # 这里选择保留专辑信息，也可以选择合并
+            pass
+
         final_metadata = {
             'title': metadata.get('title') or title,
             'artist': metadata.get('artist') or artist,
-            'album': metadata.get('album'),
+            'album': album,
             'year': metadata.get('year'),
             'genre': metadata.get('genre'),
             'track': metadata.get('track_number'),
@@ -267,6 +284,29 @@ class MP3Labeler:
                 cover_mime=cover_mime
             )
             print(f"\n✓ ID3标签写入成功！")
+
+            # 步骤7: 重命名文件
+            print(f"\n[7/7] 重命名文件...")
+
+            # 使用解析后的歌名（已经被filename_parser清理过）
+            final_title = parsed_info['title']
+            final_artist = final_metadata.get('artist') or artist
+
+            # 生成新文件名
+            new_filename = self._generate_new_filename(final_artist, final_title, filename)
+
+            # 执行重命名
+            success, result = self._rename_file(mp3_file, new_filename)
+
+            if success:
+                print(f"  ✓ 文件重命名成功")
+                print(f"  旧文件名: {filename}")
+                # result 是完整路径，只显示文件名
+                new_name = os.path.basename(result)
+                print(f"  新文件名: {new_name}")
+            else:
+                print(f"  ⚠️  文件重命名失败: {result}")
+
             self.stats['success'] += 1
             return True
 
@@ -362,6 +402,116 @@ class MP3Labeler:
         similarity = matches / max_len
 
         return similarity
+
+    def _extract_bracket_info(self, title: str) -> tuple:
+        """
+        从歌名中提取括号中的说明性信息
+
+        Args:
+            title: 原始歌名
+
+        Returns:
+            (clean_title, bracket_info) 元组
+            - clean_title: 去除括号后的歌名
+            - bracket_info: 括号中的内容（如果有）
+        """
+        import re
+
+        # 匹配中文括号或英文括号中的内容
+        # 优先匹配电影、电视剧、综艺等说明
+        patterns = [
+            r'[（(](电影|电视剧|综艺|动画|网剧).*?《(.+?)》.*?[）)]',
+            r'[（(](.+?)[）)]',  # 通用括号内容
+        ]
+
+        bracket_info = None
+        clean_title = title
+
+        for pattern in patterns:
+            match = re.search(pattern, title)
+            if match:
+                bracket_info = match.group(0)
+                clean_title = re.sub(pattern, '', title).strip()
+                break
+
+        return clean_title, bracket_info
+
+    def _generate_new_filename(self, artist: str, title: str, original_filename: str) -> str:
+        """
+        生成规范化的新文件名
+
+        规则：
+        1. 格式：歌手-歌名.mp3
+        2. 歌名已去除数字序号、括号内容
+        3. 保持原始大小写（.mp3 或 .MP3）
+
+        Args:
+            artist: 歌手名
+            title: 歌名（已清理）
+            original_filename: 原始文件名
+
+        Returns:
+            新文件名
+        """
+        # 确定扩展名大小写
+        if original_filename.endswith('.MP3'):
+            ext = '.MP3'
+        else:
+            ext = '.mp3'
+
+        # 清理歌名和歌手名中的特殊字符
+        # 去除文件名中不允许的字符
+        invalid_chars = ['/', '\\', ':', '*', '?', '"', '<', '>', '|']
+        clean_artist = artist
+        clean_title = title
+
+        for char in invalid_chars:
+            clean_artist = clean_artist.replace(char, '')
+            clean_title = clean_title.replace(char, '')
+
+        # 生成新文件名：歌手-歌名.mp3
+        if clean_artist:
+            new_filename = f"{clean_artist}-{clean_title}{ext}"
+        else:
+            new_filename = f"{clean_title}{ext}"
+
+        return new_filename
+
+    def _rename_file(self, old_path: str, new_filename: str) -> bool:
+        """
+        重命名文件
+
+        Args:
+            old_path: 原始完整路径
+            new_filename: 新文件名
+
+        Returns:
+            是否成功重命名
+        """
+        try:
+            # 获取目录路径
+            directory = os.path.dirname(old_path)
+            if not directory:
+                directory = '.'
+
+            # 构建新路径
+            new_path = os.path.join(directory, new_filename)
+
+            # 如果新文件名已存在，添加序号
+            if os.path.exists(new_path):
+                base, ext = os.path.splitext(new_filename)
+                counter = 1
+                while os.path.exists(new_path):
+                    new_filename = f"{base}_{counter}{ext}"
+                    new_path = os.path.join(directory, new_filename)
+                    counter += 1
+
+            # 重命名文件
+            os.rename(old_path, new_path)
+            return True, new_path
+
+        except Exception as e:
+            return False, str(e)
 
     def _show_stats(self):
         """显示统计信息"""
