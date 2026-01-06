@@ -133,6 +133,37 @@ class FilenameParser:
                 parts = text.split(sep)
                 parts = [p.strip() for p in parts if p.strip()]
 
+                # 处理多个分隔符的情况
+                if len(parts) > 2:
+                    # 尝试最后两个部分作为"歌手-歌名"
+                    # 例如：["Lady Gaga", "Lady Gaga, Bradley Cooper", "Shallow"]
+                    # 应该识别为：歌手="Lady Gaga, Bradley Cooper", 歌名="Shallow"
+                    last_two = parts[-2:]
+                    part1, part2 = last_two[0], last_two[1]
+
+                    # 检查part1是否包含逗号（多个歌手）或 & 符号
+                    if ',' in part1 or '、' in part1 or '&' in part1:
+                        return {
+                            'title': part2,
+                            'artist': part1
+                        }
+
+                    # 如果part2很短（可能是单个英文歌名）且part1较长
+                    # 例如：Shallow, Hello等
+                    if len(part2) < 20 and len(part1) > len(part2):
+                        return {
+                            'title': part2,
+                            'artist': part1
+                        }
+
+                    # 如果part2包含括号等，则parts[:-1]是歌手，parts[-1]是歌名
+                    if any(char in part2 for char in ['（', '）', '(', ')', '《', '》', '[', ']']):
+                        potential_artist = ', '.join(parts[:-1])
+                        return {
+                            'title': part2,
+                            'artist': potential_artist
+                        }
+
                 if len(parts) >= 2:
                     part1, part2 = parts[0], parts[1]
 
@@ -148,19 +179,26 @@ class FilenameParser:
                             'artist': part1_clean
                         }
 
-                    # 判断规则2：基于长度的启发式判断
-                    # 歌手名通常在2-15个字符之间
-                    len1 = len(part1)
-                    len2 = len(part2)
-
-                    # 如果part1明显更短（2-15字符），且part2较长，则part1是歌手
-                    if 2 <= len1 <= 15 and len1 < len2:
+                    # 判断规则2：part1包含多个歌手（逗号分隔）
+                    if ',' in part1 or '、' in part1 or '&' in part1:
                         return {
                             'title': part2,
                             'artist': part1
                         }
 
-                    # 判断规则3：如果part2包含明显的歌名特征（括号、书名号等）
+                    # 判断规则3：基于长度的启发式判断
+                    # 歌手名通常在2-15个字符之间
+                    len1 = len(part1)
+                    len2 = len(part2)
+
+                    # 如果part1明显更短（2-15字符）且part2较短（可能是单个英文歌名）
+                    if 2 <= len1 <= 15 and len2 < 20:
+                        return {
+                            'title': part2,
+                            'artist': part1
+                        }
+
+                    # 判断规则4：如果part2包含明显的歌名特征（括号、书名号等）
                     # 则part2是歌名，part1是歌手
                     if any(char in part2 for char in ['（', '）', '(', ')', '《', '》', '[', ']']):
                         return {
@@ -168,7 +206,7 @@ class FilenameParser:
                             'artist': part1
                         }
 
-                    # 判断规则4：如果part2是纯英文且较长，则可能是歌名
+                    # 判断规则5：如果part2是纯英文且较长，则可能是歌名
                     # 英文歌名通常比歌手名长
                     if part2.encode('utf-8').isascii() and len2 > len1:
                         return {

@@ -41,6 +41,7 @@ class LyricsFetcher:
         sources = [
             self._fetch_from_netease,
             self._fetch_from_qqmusic,
+            self._fetch_from_mutiple_sources,  # 新增：从多个源获取纯文本歌词
             self._fetch_from_generic
         ]
 
@@ -115,6 +116,115 @@ class LyricsFetcher:
         """
         # QQ音乐的歌词获取比较复杂，需要特殊的加密
         # 这里作为占位符，实际使用时可能需要额外的库
+        return {'success': False}
+
+    def _fetch_from_mutiple_sources(self, title: str, artist: str) -> Dict[str, any]:
+        """
+        从多个源获取纯文本歌词
+        尝试使用lyrics.ovh等公开API
+        """
+        # 使用lyrics.ovh API（免费的歌词API）
+        try:
+            import urllib.parse
+
+            # 构建搜索查询
+            if artist:
+                query = f"{artist} {title}"
+            else:
+                query = title
+
+            # 使用lyrics.ovh API
+            # 需要将歌手和歌名进行URL编码
+            artist_encoded = urllib.parse.quote(artist or '')
+            title_encoded = urllib.parse.quote(title)
+
+            api_url = f"https://api.lyrics.ovh/v1/{artist_encoded}/{title_encoded}"
+
+            response = requests.get(
+                api_url,
+                headers=self.headers,
+                timeout=10
+            )
+
+            if response.status_code == 200:
+                lyrics = response.text
+
+                # 检查是否是有效的歌词（不是错误信息）
+                if lyrics and len(lyrics) > 50 and 'lyrics not found' not in lyrics.lower():
+                    return {
+                        'success': True,
+                        'lyrics': lyrics,  # 纯文本歌词
+                        'plain_lyrics': lyrics,
+                        'source': 'Lyrics.ovh'
+                    }
+
+        except Exception as e:
+            pass
+
+        # 如果lyrics.ovh失败，尝试使用Genius API（简化版，不需要认证）
+        try:
+            # 搜索Genius
+            search_url = "https://genius.com/api/search/multi"
+            params = {'q': f"{artist} {title}" if artist else title}
+
+            response = requests.get(
+                search_url,
+                params=params,
+                headers=self.headers,
+                timeout=10
+            )
+
+            if response.status_code == 200:
+                data = response.json()
+                hits = data.get('response', {}).get('sections', [])
+
+                # 查找歌曲结果
+                for section in hits:
+                    if section.get('type') == 'song':
+                        hits = section.get('hits', [])
+                        if hits:
+                            # 获取第一个结果
+                            first_hit = hits[0]
+                            song_path = first_hit.get('result', {}).get('path')
+
+                            if song_path:
+                                # 构建歌词页面URL
+                                lyrics_url = f"https://genius.com{song_path}"
+
+                                # 获取歌词页面
+                                lyrics_response = requests.get(
+                                    lyrics_url,
+                                    headers=self.headers,
+                                    timeout=10
+                                )
+
+                                if lyrics_response.status_code == 200:
+                                    # 从页面中提取歌词
+                                    # Genius的歌词在页面中以特定格式存在
+                                    # 这里简化处理，使用正则表达式提取
+                                    import re
+                                    lyrics_match = re.search(
+                                        r'<div class="lyrics">.*?<p>(.*?)</p>',
+                                        lyrics_response.text,
+                                        re.DOTALL
+                                    )
+
+                                    if lyrics_match:
+                                        # 清理HTML标签
+                                        lyrics = re.sub(r'<.*?>', '', lyrics_match.group(1))
+                                        lyrics = lyrics.strip()
+
+                                        if lyrics:
+                                            return {
+                                                'success': True,
+                                                'lyrics': lyrics,
+                                                'plain_lyrics': lyrics,
+                                                'source': 'Genius'
+                                            }
+
+        except Exception as e:
+            pass
+
         return {'success': False}
 
     def _fetch_from_generic(self, title: str, artist: str) -> Dict[str, any]:
