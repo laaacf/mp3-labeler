@@ -121,6 +121,12 @@ class FilenameParser:
         """
         使用分隔符分割文本
         判断哪部分是歌手，哪部分是歌名
+
+        改进的判断逻辑：
+        1. 默认格式：歌手-歌名（这是最常见的格式）
+        2. 歌手名特征：通常较短（2-15个字符）
+        3. 歌名特征：可能包含括号、书名号等
+        4. 英文歌名通常较长
         """
         for sep in self.separators:
             if sep in text:
@@ -128,20 +134,53 @@ class FilenameParser:
                 parts = [p.strip() for p in parts if p.strip()]
 
                 if len(parts) >= 2:
-                    # 判断哪部分是歌手名（通常较短）
                     part1, part2 = parts[0], parts[1]
 
-                    # 简单启发式规则：较短的可能是歌手名
-                    if len(part1) < len(part2) and len(part1) <= 10:
+                    # 去除part1开头的数字序号（如"01陈奕迅" -> "陈奕迅"）
+                    part1_clean = re.sub(r'^\d+', '', part1).strip()
+
+                    # 判断规则1：如果part1以数字开头，则part1很可能是歌手
+                    # （格式：数字. 歌手-歌名）
+                    if part1 != part1_clean:
+                        # part1有数字前缀，说明是"歌手-歌名"格式
+                        return {
+                            'title': part2,
+                            'artist': part1_clean
+                        }
+
+                    # 判断规则2：基于长度的启发式判断
+                    # 歌手名通常在2-15个字符之间
+                    len1 = len(part1)
+                    len2 = len(part2)
+
+                    # 如果part1明显更短（2-15字符），且part2较长，则part1是歌手
+                    if 2 <= len1 <= 15 and len1 < len2:
                         return {
                             'title': part2,
                             'artist': part1
                         }
-                    else:
+
+                    # 判断规则3：如果part2包含明显的歌名特征（括号、书名号等）
+                    # 则part2是歌名，part1是歌手
+                    if any(char in part2 for char in ['（', '）', '(', ')', '《', '》', '[', ']']):
                         return {
-                            'title': part1,
-                            'artist': part2
+                            'title': part2,
+                            'artist': part1
                         }
+
+                    # 判断规则4：如果part2是纯英文且较长，则可能是歌名
+                    # 英文歌名通常比歌手名长
+                    if part2.encode('utf-8').isascii() and len2 > len1:
+                        return {
+                            'title': part2,
+                            'artist': part1
+                        }
+
+                    # 默认：使用"歌手-歌名"格式（part1是歌手）
+                    return {
+                        'title': part2,
+                        'artist': part1
+                    }
 
         # 没有分隔符，返回原始文本作为歌名
         return {
@@ -161,13 +200,21 @@ if __name__ == '__main__':
         "01. 等你等到我心痛.mp3",
         "01. 张学友-吻别.mp3",
         "青花瓷.mp3",
-        "周杰伦_晴天.mp3"
+        "周杰伦_晴天.mp3",
+        # 用户文件中的实际案例
+        "Calum Scott-You Are The Reason.mp3",
+        "09张靓颖、韩庚 - 有多少爱可以重来.mp3",
+        "01陈奕迅-稳稳的幸福(电影《越来越好之村晚》主题曲).mp3",
+        "程响-可能.mp3",
+        "莫文蔚-这世界那么多人 (电影《我要我们在一起》主题曲).mp3"
     ]
 
     print("文件名解析测试：\n")
+    print("="*80)
     for case in test_cases:
         result = parser.parse_filename(case)
         print(f"文件名: {case}")
-        print(f"  歌名: {result['title']}")
-        print(f"  歌手: {result['artist'] or '未识别'}")
-        print(f"  置信度: {result['confidence']}\n")
+        print(f"  ✓ 歌名: {result['title']}")
+        print(f"  ✓ 歌手: {result['artist'] or '未识别'}")
+        print(f"  置信度: {result['confidence']}")
+        print("-"*80)
