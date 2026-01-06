@@ -102,20 +102,35 @@ class MP3Labeler:
                 self.stats['skipped'] += 1
                 return True
 
+        # 步骤0: 读取现有ID3标签并与文件名比对
+        print("\n[0/6] 读取现有ID3标签...")
+        existing_tags = self.id3_handler.read_tags(mp3_file)
+
+        print(f"  现有标签 - 歌名: {existing_tags.get('title') or '(空)'}")
+        print(f"  现有标签 - 歌手: {existing_tags.get('artist') or '(空)'}")
+
         # 步骤1: 从文件名提取信息
         print("\n[1/6] 从文件名提取信息...")
         parsed_info = self.parser.parse_filename(filename)
 
-        print(f"  歌名: {parsed_info['title']}")
-        print(f"  歌手: {parsed_info['artist'] or '未识别'}")
+        print(f"  文件名解析 - 歌名: {parsed_info['title']}")
+        print(f"  文件名解析 - 歌手: {parsed_info['artist'] or '未识别'}")
         print(f"  置信度: {parsed_info['confidence']}")
 
-        # 如果置信度低，尝试音频指纹识别
-        title = parsed_info['title']
-        artist = parsed_info['artist']
+        # 比对ID3标签和文件名解析结果
+        title, artist = self._merge_tag_info(existing_tags, parsed_info)
+
+        if existing_tags.get('title') and title == existing_tags.get('title'):
+            print(f"\n  ✓ 确认歌名: {title}（与ID3标签一致）")
+        elif existing_tags.get('title') and title != existing_tags.get('title'):
+            print(f"\n  ℹ️  使用文件名解析结果: {title}（ID3标签为: {existing_tags.get('title')}）")
+
+        # 显示最终使用的歌名和歌手
+        print(f"\n  ✓ 最终歌名: {title}")
+        print(f"  ✓ 最终歌手: {artist or '未识别'}")
 
         if parsed_info['confidence'] == 'low':
-            print("\n[2/6] 文件名识别置信度低，尝试音频指纹识别...")
+            print("\n[2/7] 文件名识别置信度低，尝试音频指纹识别...")
             fingerprint_result = self.fingerprinter.identify_song(mp3_file)
 
             if fingerprint_result['success']:
@@ -156,7 +171,7 @@ class MP3Labeler:
                         return False
 
         # 步骤3: 获取完整元数据
-        print(f"\n[3/6] 获取完整元数据...")
+        print(f"\n[3/7] 获取完整元数据...")
         metadata = self.metadata_fetcher.search_metadata(title, artist)
 
         # 初始化封面相关变量
@@ -181,7 +196,7 @@ class MP3Labeler:
             }
 
         # 步骤4: 获取歌词
-        print(f"\n[4/6] 获取歌词...")
+        print(f"\n[4/7] 获取歌词...")
         lyrics_result = self.lyrics_fetcher.fetch_lyrics(title, artist or '')
 
         if lyrics_result['success']:
@@ -192,7 +207,7 @@ class MP3Labeler:
             lyrics = None
 
         # 步骤5: 下载封面图片
-        print(f"\n[5/6] 下载专辑封面...")
+        print(f"\n[5/7] 下载专辑封面...")
 
         if metadata.get('cover_url'):
             cover_data = self.metadata_fetcher.download_cover_image(metadata['cover_url'])
@@ -201,12 +216,26 @@ class MP3Labeler:
                 cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
                 print(f"  ✓ 封面下载成功（格式: {cover_mime}）")
             else:
-                print(f"  ⚠️  封面下载失败")
+                print(f"  ⚠️  封面下载失败，尝试获取歌手图片...")
+                # 尝试获取歌手图片作为备用
+                final_artist = metadata.get('artist') or artist
+                if final_artist:
+                    cover_data = self.metadata_fetcher.search_artist_image(final_artist)
+                    if cover_data:
+                        cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
+                        print(f"  ✓ 歌手图片下载成功（格式: {cover_mime}）")
         else:
-            print(f"  ⚠️  未找到封面URL")
+            print(f"  ⚠️  未找到封面URL，尝试获取歌手图片...")
+            # 尝试获取歌手图片作为备用
+            final_artist = metadata.get('artist') or artist
+            if final_artist:
+                cover_data = self.metadata_fetcher.search_artist_image(final_artist)
+                if cover_data:
+                    cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
+                    print(f"  ✓ 歌手图片下载成功（格式: {cover_mime}）")
 
         # 步骤6: 让用户确认并写入标签
-        print(f"\n[6/6] 准备写入ID3标签...")
+        print(f"\n[6/7] 准备写入ID3标签...")
 
         # 组装元数据
         final_metadata = {
@@ -245,6 +274,94 @@ class MP3Labeler:
             print(f"\n✗ ID3标签写入失败: {str(e)}")
             self.stats['failed'] += 1
             return False
+
+    def _merge_tag_info(self, existing_tags: Dict, parsed_info: Dict) -> tuple:
+        """
+        合并ID3标签和文件名解析信息
+
+        优先级策略：
+        1. 如果ID3标签中的歌名与文件名解析的歌名高度相似，优先使用ID3信息
+        2. 否则使用文件名解析结果
+
+        Args:
+            existing_tags: 现有ID3标签
+            parsed_info: 文件名解析结果
+
+        Returns:
+            (title, artist) 元组
+        """
+        id3_title = existing_tags.get('title', '')
+        id3_artist = existing_tags.get('artist', '')
+        parsed_title = parsed_info.get('title', '')
+        parsed_artist = parsed_info.get('artist')
+
+        # 如果ID3中没有歌名，直接使用文件名解析结果
+        if not id3_title:
+            return parsed_title, parsed_artist
+
+        # 计算歌名相似度
+        similarity = self._calculate_similarity(id3_title, parsed_title)
+
+        # 如果相似度>=80%，认为是一致的，优先使用ID3信息
+        if similarity >= 0.8:
+            # 使用ID3的歌名，歌手则优先选择非空的那个
+            artist = id3_artist or parsed_artist
+            return id3_title, artist
+
+        # 相似度低，使用文件名解析结果
+        return parsed_title, parsed_artist
+
+    def _calculate_similarity(self, str1: str, str2: str) -> float:
+        """
+        计算两个字符串的相似度
+
+        使用简单的方法：
+        1. 包含关系
+        2. 编辑距离（简化版）
+
+        Args:
+            str1: 字符串1
+            str2: 字符串2
+
+        Returns:
+            相似度 (0-1之间)
+        """
+        if not str1 or not str2:
+            return 0.0
+
+        # 标准化：去除空格、括号等
+        def normalize(s):
+            import re
+            # 去除括号内容
+            s = re.sub(r'[（(].*?[）)]', '', s)
+            # 去除空格和特殊字符
+            s = s.replace(' ', '').replace('-', '').replace('_', '')
+            return s.lower()
+
+        norm1 = normalize(str1)
+        norm2 = normalize(str2)
+
+        # 完全匹配
+        if norm1 == norm2:
+            return 1.0
+
+        # 包含关系
+        if norm1 in norm2 or norm2 in norm1:
+            return 0.9
+
+        # 计算编辑距离的简化版本
+        # 如果长度差异太大，相似度低
+        len1, len2 = len(norm1), len(norm2)
+        max_len = max(len1, len2)
+
+        if max_len == 0:
+            return 0.0
+
+        # 简单的字符匹配率
+        matches = sum(1 for c in norm1 if c in norm2)
+        similarity = matches / max_len
+
+        return similarity
 
     def _show_stats(self):
         """显示统计信息"""

@@ -289,6 +289,74 @@ class MetadataFetcher:
             # 默认返回JPEG
             return 'image/jpeg'
 
+    def search_artist_image(self, artist_name: str) -> Optional[bytes]:
+        """
+        搜索艺人图片作为备用封面
+
+        使用MusicBrainz API搜索艺人信息，获取艺人图片
+
+        Args:
+            artist_name: 艺人名称
+
+        Returns:
+            图片二进制数据，失败返回None
+        """
+        if not artist_name:
+            return None
+
+        try:
+            # 搜索艺人
+            import time
+            time.sleep(1)  # 避免API速率限制
+
+            result = musicbrainzngs.search_artists(
+                query=artist_name,
+                limit=1
+            )
+
+            if not result.get('artist-list'):
+                return None
+
+            artist = result['artist-list'][0]
+            artist_id = artist.get('id')
+
+            if not artist_id:
+                return None
+
+            # 尝试从Cover Art Archive获取艺人图片
+            # 注意：Cover Art Archive主要提供专辑封面，艺人图片较少
+            # 这里使用一个简单的方法：搜索该艺人的最热门专辑的封面
+            time.sleep(1)
+
+            artist_releases = musicbrainzngs.browse_releases(
+                artist_id,
+                release_type=['album'],
+                limit=10
+            )
+
+            if artist_releases.get('release-list'):
+                # 选择第一个发布的专辑
+                releases = sorted(
+                    artist_releases['release-list'],
+                    key=lambda r: r.get('date', '9999')
+                )
+
+                if releases:
+                    release_id = releases[0].get('id')
+                    cover_url = f"https://coverartarchive.org/release/{release_id}/front"
+
+                    # 下载封面
+                    cover_data = self.download_cover_image(cover_url)
+                    if cover_data:
+                        print(f"  ✓ 使用专辑封面作为艺人图片")
+                        return cover_data
+
+            return None
+
+        except Exception as e:
+            # 静默失败，不打印错误
+            return None
+
 
 # 测试代码
 if __name__ == '__main__':
