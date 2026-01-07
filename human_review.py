@@ -85,7 +85,8 @@ class HumanReviewer:
         print(f"专辑: {metadata.get('album', '(空)')}")
         print(f"年份: {metadata.get('year', '(空)')}")
         print(f"风格: {metadata.get('genre', '(空)')}")
-        print(f"音轨: {metadata.get('track_number', '(空)')}")
+        print(f"音轨: {metadata.get('track', '(空)')}")
+        print(f"备注: {metadata.get('comment', '(空)')}")
 
         print("\n[y] 确认并写入")
         print("[m] 修改信息")

@@ -15,6 +15,7 @@ from tqdm import tqdm
 from filename_parser import FilenameParser
 from audio_fingerprint import AudioFingerprinter
 from metadata_fetcher import MetadataFetcher
+from ai_metadata_fetcher import AIMetadataFetcher
 from lyrics_fetcher import LyricsFetcher
 from id3_handler import ID3Handler
 from human_review import HumanReviewer
@@ -23,21 +24,30 @@ from human_review import HumanReviewer
 class MP3Labeler:
     """MP3标签规范化处理器"""
 
-    def __init__(self, auto_mode: bool = False, force_mode: bool = False):
+    def __init__(self, auto_mode: bool = False, force_mode: bool = False, enable_ai: bool = True):
         """
         初始化MP3标签处理器
 
         Args:
             auto_mode: 自动模式（跳过人工审核）
             force_mode: 强制模式（重新处理已有标签的文件）
+            enable_ai: 是否启用 AI 元数据获取（默认 True）
         """
         self.auto_mode = auto_mode
         self.force_mode = force_mode
+        self.enable_ai = enable_ai
 
         # 初始化各个模块
         self.parser = FilenameParser()
         self.fingerprinter = AudioFingerprinter()
         self.metadata_fetcher = MetadataFetcher()
+
+        # AI 元数据获取器（如果启用）
+        if self.enable_ai:
+            self.ai_metadata_fetcher = AIMetadataFetcher(auto_setup=False)  # 不自动设置，稍后按需设置
+        else:
+            self.ai_metadata_fetcher = None
+
         self.lyrics_fetcher = LyricsFetcher()
         self.id3_handler = ID3Handler()
         self.reviewer = HumanReviewer()
@@ -47,7 +57,9 @@ class MP3Labeler:
             'total': 0,
             'success': 0,
             'failed': 0,
-            'skipped': 0
+            'skipped': 0,
+            'ai_used': 0,  # AI 查询次数
+            'ai_success': 0  # AI 成功次数
         }
 
     def process_directory(self, directory: str):
@@ -170,114 +182,170 @@ class MP3Labeler:
                         self.stats['skipped'] += 1
                         return False
 
-        # 步骤3: 获取完整元数据
+        # 步骤3: 获取完整元数据（优先使用 AI）
         print(f"\n[3/7] 获取完整元数据...")
-        metadata = self.metadata_fetcher.search_metadata(title, artist)
 
-        # 初始化封面相关变量
+        # 初始化元数据和封面相关变量
+        metadata = {
+            'title': title,
+            'artist': artist,
+            'album': None,
+            'year': None,
+            'genre': None,
+            'track_number': None,
+            'comment': None  # AI 提供的补充说明
+        }
         cover_data = None
         cover_mime = None
+        lyrics = None
 
-        if metadata['success']:
-            print(f"  专辑: {metadata['album'] or '未知'}")
-            print(f"  年份: {metadata['year'] or '未知'}")
-            print(f"  风格: {metadata['genre'] or '未知'}")
-            print(f"  音轨: {metadata['track_number'] or '未知'}")
-        else:
-            print(f"  ⚠️  元数据获取失败: {metadata.get('error', '未知错误')}")
-            # 使用已有信息
-            metadata = {
-                'title': title,
-                'artist': artist,
-                'album': None,
-                'year': None,
-                'genre': None,
-                'track_number': None
-            }
+        # 策略 1: 尝试使用 AI 获取元数据
+        if self.ai_metadata_fetcher and self.ai_metadata_fetcher.api_key:
+            print(f"  🤖 尝试使用 AI 获取元数据...")
+            self.stats['ai_used'] += 1
 
-        # 步骤4: 获取歌词
-        print(f"\n[4/7] 获取歌词...")
-        lyrics_result = self.lyrics_fetcher.fetch_lyrics(title, artist or '')
+            ai_result = self.ai_metadata_fetcher.fetch_metadata(title, artist)
 
-        if lyrics_result['success']:
-            print(f"  ✓ 歌词获取成功（来源: {lyrics_result['source']}）")
-            lyrics = lyrics_result['plain_lyrics']
-        else:
-            print(f"  ⚠️  歌词获取失败")
-            lyrics = None
+            if ai_result['success']:
+                print(f"  ✓ AI 查询成功！")
+                print(f"     专辑: {ai_result['album'] or '未知'}")
+                print(f"     年份: {ai_result['year'] or '未知'}")
+                print(f"     风格: {ai_result['genre'] or '未知'}")
+                print(f"     音轨: {ai_result['track_number'] or '未知'}")
 
-        # 步骤5: 下载封面图片
-        print(f"\n[5/7] 下载专辑封面...")
+                if ai_result.get('comment'):
+                    print(f"     备注: {ai_result['comment']}")
 
-        if metadata.get('cover_url'):
-            cover_data = self.metadata_fetcher.download_cover_image(metadata['cover_url'])
+                # 使用 AI 提供的信息
+                metadata = {
+                    'title': ai_result.get('title') or title,
+                    'artist': ai_result.get('artist') or artist,
+                    'album': ai_result.get('album'),
+                    'year': ai_result.get('year'),
+                    'genre': ai_result.get('genre'),
+                    'track_number': ai_result.get('track_number'),
+                    'comment': ai_result.get('comment')
+                }
 
-            if cover_data:
-                cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
-                print(f"  ✓ 封面下载成功（格式: {cover_mime}）")
+                # AI 提供的歌词
+                if ai_result.get('lyrics'):
+                    lyrics = ai_result['lyrics']
+                    print(f"     ✓ AI 已提供歌词")
+
+                self.stats['ai_success'] += 1
+
+                # 步骤 4: 使用 AI 提供的信息搜索封面
+                print(f"\n[4/7] 下载专辑封面...")
+                cover_data = self.metadata_fetcher.search_cover_by_ai_metadata(
+                    metadata['artist'],
+                    metadata['album'],
+                    metadata['title']
+                )
+
+                if cover_data:
+                    cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
+                    print(f"  ✓ 封面下载成功（格式: {cover_mime}）")
+
+                # 跳过传统元数据获取和歌词获取步骤
+                goto_write_tags = True
+
             else:
-                print(f"  ⚠️  封面下载失败，尝试获取歌手图片...")
+                print(f"  ⚠️  AI 查询失败: {ai_result.get('error', '未知错误')}")
+                print(f"  📌 回退到传统方式...")
+                goto_write_tags = False
+        else:
+            print(f"  📌 AI 未启用或未配置，使用传统方式...")
+            if self.ai_metadata_fetcher and not self.ai_metadata_fetcher.api_key:
+                print(f"  💡 提示: 运行 'python config_handler.py' 配置 AI")
+            goto_write_tags = False
+
+        # 策略 2: 如果 AI 失败或未启用，使用传统方式
+        if not goto_write_tags:
+            # 使用 MusicBrainz 获取元数据
+            traditional_metadata = self.metadata_fetcher.search_metadata(title, artist)
+
+            if traditional_metadata['success']:
+                print(f"  ✓ 元数据获取成功")
+                print(f"     专辑: {traditional_metadata['album'] or '未知'}")
+                print(f"     年份: {traditional_metadata['year'] or '未知'}")
+                print(f"     风格: {traditional_metadata['genre'] or '未知'}")
+                print(f"     音轨: {traditional_metadata['track_number'] or '未知'}")
+
+                # 更新元数据
+                metadata.update({
+                    'album': traditional_metadata.get('album'),
+                    'year': traditional_metadata.get('year'),
+                    'genre': traditional_metadata.get('genre'),
+                    'track_number': traditional_metadata.get('track_number')
+                })
+            else:
+                print(f"  ⚠️  元数据获取失败: {traditional_metadata.get('error', '未知错误')}")
+
+            # 步骤 4: 获取歌词（传统方式）
+            print(f"\n[4/7] 获取歌词...")
+            lyrics_result = self.lyrics_fetcher.fetch_lyrics(title, artist or '')
+
+            if lyrics_result['success']:
+                print(f"  ✓ 歌词获取成功（来源: {lyrics_result['source']}）")
+                lyrics = lyrics_result['plain_lyrics']
+            else:
+                print(f"  ⚠️  歌词获取失败")
+
+            # 步骤 5: 下载封面图片（传统方式）
+            print(f"\n[5/7] 下载专辑封面...")
+
+            if traditional_metadata.get('cover_url'):
+                cover_data = self.metadata_fetcher.download_cover_image(traditional_metadata['cover_url'])
+
+                if cover_data:
+                    cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
+                    print(f"  ✓ 封面下载成功（格式: {cover_mime}）")
+                else:
+                    print(f"  ⚠️  封面下载失败，尝试获取歌手图片...")
+                    # 尝试获取歌手图片作为备用
+                    final_artist = traditional_metadata.get('artist') or artist
+                    if final_artist:
+                        cover_data = self.metadata_fetcher.search_artist_image(final_artist)
+                        if cover_data:
+                            cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
+                            print(f"  ✓ 歌手图片下载成功（格式: {cover_mime}）")
+            else:
+                print(f"  ⚠️  未找到封面URL，尝试获取歌手图片...")
                 # 尝试获取歌手图片作为备用
-                final_artist = metadata.get('artist') or artist
+                final_artist = traditional_metadata.get('artist') or artist
                 if final_artist:
                     cover_data = self.metadata_fetcher.search_artist_image(final_artist)
                     if cover_data:
                         cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
                         print(f"  ✓ 歌手图片下载成功（格式: {cover_mime}）")
-        else:
-            print(f"  ⚠️  未找到封面URL，尝试获取歌手图片...")
-            # 尝试获取歌手图片作为备用
-            final_artist = metadata.get('artist') or artist
-            if final_artist:
-                cover_data = self.metadata_fetcher.search_artist_image(final_artist)
-                if cover_data:
-                    cover_mime = self.metadata_fetcher.get_image_mime_type(cover_data)
-                    print(f"  ✓ 歌手图片下载成功（格式: {cover_mime}）")
 
         # 步骤6: 让用户确认并写入标签
-        print(f"\n[6/7] 准备写入ID3标签...")
+        print(f"\n[6/6] 准备写入ID3标签...")
 
         # 提取原始文件名中的括号内容（电影、电视剧、版本信息等）
-        # 从原始文件名提取括号信息（用于写入专辑字段）
+        # 这些内容将写入 COMM (备注) 字段
         original_name = filename.replace('.mp3', '').replace('.MP3', '')
         _, bracket_info = self._extract_bracket_info(original_name)
 
-        # 判断括号内容类型
-        is_version_info = False
-        if bracket_info:
-            bracket_lower = bracket_info.lower()
-            version_keywords = ['remix', 'mix', 'edit', 'version', 'live', 'acoustic', 'instrumental']
-            is_version_info = any(keyword in bracket_lower for keyword in version_keywords)
-
-        # 注意：歌名应该使用parsed_info['title']（已经被filename_parser清理过）
-        # bracket_info用于写入专辑字段
-
         # 组装元数据
-        album = metadata.get('album')
-
-        # 根据括号内容类型决定如何处理专辑信息
-        if bracket_info:
-            if is_version_info:
-                # 版本信息：总是合并到专辑字段
-                if album:
-                    # 合并专辑名和版本信息
-                    album = f"{album} {bracket_info}"
-                else:
-                    album = bracket_info
-            else:
-                # 说明性文字：只有在没有专辑信息时才使用
-                if not album:
-                    album = bracket_info
+        # 注意：专辑信息来自 metadata,不与括号内容混合
+        # 备注字段优先使用 AI 提供的信息，如果没有则使用括号内容
+        comment = metadata.get('comment') or bracket_info
 
         final_metadata = {
             'title': metadata.get('title') or title,
             'artist': metadata.get('artist') or artist,
-            'album': album,
+            'album': metadata.get('album'),
             'year': metadata.get('year'),
             'genre': metadata.get('genre'),
             'track': metadata.get('track_number'),
-            'lyrics': lyrics
+            'lyrics': lyrics,
+            'comment': comment
         }
+
+        # 如果有备注信息,显示提示
+        if comment:
+            print(f"  ℹ️  备注信息: {comment}")
 
         if not self.auto_mode:
             # 人工确认
@@ -298,28 +366,6 @@ class MP3Labeler:
                 cover_mime=cover_mime
             )
             print(f"\n✓ ID3标签写入成功！")
-
-            # 步骤7: 重命名文件
-            print(f"\n[7/7] 重命名文件...")
-
-            # 使用解析后的歌名（已经被filename_parser清理过）
-            final_title = parsed_info['title']
-            final_artist = final_metadata.get('artist') or artist
-
-            # 生成新文件名
-            new_filename = self._generate_new_filename(final_artist, final_title, filename)
-
-            # 执行重命名
-            success, result = self._rename_file(mp3_file, new_filename)
-
-            if success:
-                print(f"  ✓ 文件重命名成功")
-                print(f"  旧文件名: {filename}")
-                # result 是完整路径，只显示文件名
-                new_name = os.path.basename(result)
-                print(f"  新文件名: {new_name}")
-            else:
-                print(f"  ⚠️  文件重命名失败: {result}")
 
             self.stats['success'] += 1
             return True
@@ -470,83 +516,6 @@ class MP3Labeler:
 
         return clean_title, bracket_info
 
-    def _generate_new_filename(self, artist: str, title: str, original_filename: str) -> str:
-        """
-        生成规范化的新文件名
-
-        规则：
-        1. 格式：歌手-歌名.mp3
-        2. 歌名已去除数字序号、括号内容
-        3. 保持原始大小写（.mp3 或 .MP3）
-
-        Args:
-            artist: 歌手名
-            title: 歌名（已清理）
-            original_filename: 原始文件名
-
-        Returns:
-            新文件名
-        """
-        # 确定扩展名大小写
-        if original_filename.endswith('.MP3'):
-            ext = '.MP3'
-        else:
-            ext = '.mp3'
-
-        # 清理歌名和歌手名中的特殊字符
-        # 去除文件名中不允许的字符
-        invalid_chars = ['/', '\\', ':', '*', '?', '"', '<', '>', '|']
-        clean_artist = artist
-        clean_title = title
-
-        for char in invalid_chars:
-            clean_artist = clean_artist.replace(char, '')
-            clean_title = clean_title.replace(char, '')
-
-        # 生成新文件名：歌手-歌名.mp3
-        if clean_artist:
-            new_filename = f"{clean_artist}-{clean_title}{ext}"
-        else:
-            new_filename = f"{clean_title}{ext}"
-
-        return new_filename
-
-    def _rename_file(self, old_path: str, new_filename: str) -> bool:
-        """
-        重命名文件
-
-        Args:
-            old_path: 原始完整路径
-            new_filename: 新文件名
-
-        Returns:
-            是否成功重命名
-        """
-        try:
-            # 获取目录路径
-            directory = os.path.dirname(old_path)
-            if not directory:
-                directory = '.'
-
-            # 构建新路径
-            new_path = os.path.join(directory, new_filename)
-
-            # 如果新文件名已存在，添加序号
-            if os.path.exists(new_path):
-                base, ext = os.path.splitext(new_filename)
-                counter = 1
-                while os.path.exists(new_path):
-                    new_filename = f"{base}_{counter}{ext}"
-                    new_path = os.path.join(directory, new_filename)
-                    counter += 1
-
-            # 重命名文件
-            os.rename(old_path, new_path)
-            return True, new_path
-
-        except Exception as e:
-            return False, str(e)
-
     def _show_stats(self):
         """显示统计信息"""
         print(f"\n{'='*60}")
@@ -556,6 +525,15 @@ class MP3Labeler:
         print(f"成功处理: {self.stats['success']} ✓")
         print(f"处理失败: {self.stats['failed']} ✗")
         print(f"已跳过: {self.stats['skipped']} ⊝")
+
+        # 显示 AI 使用统计
+        if self.stats.get('ai_used', 0) > 0:
+            print(f"\n🤖 AI 使用统计:")
+            print(f"  AI 查询次数: {self.stats['ai_used']}")
+            print(f"  AI 成功次数: {self.stats['ai_success']}")
+            success_rate = (self.stats['ai_success'] / self.stats['ai_used'] * 100) if self.stats['ai_used'] > 0 else 0
+            print(f"  AI 成功率: {success_rate:.1f}%")
+
         print(f"{'='*60}\n")
 
 

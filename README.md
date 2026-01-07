@@ -1,222 +1,359 @@
-# MP3音乐标签规范化工具
+# MP3 Labeler - AI-Powered Music Metadata Tool
 
-自动修复和规范化MP3文件的ID3标签信息。
+[![Python](https://img.shields.io/badge/Python-3.7%2B-blue)](https://www.python.org/)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![AI](https://img.shields.io/badge/AI-Gemini%20API-purple.svg)](https://aistudio.google.com)
 
-## 功能特性
+> **Intelligent MP3 ID3 tag editor** that automatically enriches your music library with complete metadata, lyrics, and album covers using **AI technology**.
 
-- ✅ **智能文件名识别**：从文件名提取歌曲信息（支持多种格式）
-- ✅ **音频指纹识别**：使用Acoustid API进行音频指纹匹配
-- ✅ **在线元数据获取**：从MusicBrainz获取完整的专辑、歌手、风格等信息
-- ✅ **歌词获取**：自动搜索并下载歌词（支持LRC格式）
-- ✅ **专辑封面**：自动下载并嵌入专辑封面图片（APIC帧）
-- ✅ **人工审核机制**：无法自动识别时提供交互式确认界面
-- ✅ **ID3v2.3标准**：使用UTF-16编码，确保兼容性
-- ✅ **批量处理**：一次性处理整个目录下的所有MP3文件
+[**English**](README.md) | [**中文说明**](README_CN.md)
 
-## 文件名格式支持
+---
 
-- `歌手-歌名` （如：`陈奕迅-十年.mp3`）
-- `歌名-歌手` （如：`十年-陈奕迅.mp3`）
-- `数字. 歌名` （如：`01. 等你等到我心痛.mp3`）
-- `数字. 歌手-歌名` （如：`01. 张学友-吻别.mp3`）
-- 纯歌名或其他格式
+## ✨ Features
 
-## 安装
+### 🤖 AI-Powered (New!)
+- **Smart metadata extraction** using Google Gemini API
+- **Intelligent artist formatting** for collaborations (e.g., "Artist1, Artist2")
+- **Automatic context detection** (movie themes, TV soundtracks, etc.)
+- **Complete lyrics** provided directly by AI
+- **Auto-retry mechanism** for API overload situations
 
-### 1. 克隆项目
+### 🎵 Traditional Methods
+- **Smart filename parsing** with multiple format support
+- **Audio fingerprinting** via Acoustid API
+- **MusicBrainz integration** for comprehensive metadata
+- **Multi-source lyrics** fetching (NetEase, Genius, etc.)
+- **Album cover download** with multi-strategy fallback
+- **Human review mode** for confirmation and editing
+
+### 📝 ID3v2.3 Support
+- **Standard frames**: TIT2, TPE1, TALB, TDRC, TCON, TRCK
+- **Extended frames**: COMM (comments), USLT (lyrics), APIC (cover art)
+- **UTF-16 encoding** for maximum compatibility
+- **Batch processing** for entire directories
+
+---
+
+## 🚀 Quick Start
+
+### Installation
 
 ```bash
-git clone <your-repo-url>
+# Clone the repository
+git clone https://github.com/yourusername/mp3-labeler.git
 cd mp3-labeler
-```
 
-### 2. 安装依赖
+# Create virtual environment (recommended)
+python3 -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-```bash
+# Install dependencies
 pip install -r requirements.txt
 ```
 
-### 依赖说明
-
-- `mutagen`：ID3标签读写
-- `pyacoustid`：音频指纹识别
-- `musicbrainzngs`：MusicBrainz API
-- `requests`：HTTP请求
-- `lyricsgenius`：歌词获取
-- `tqdm`：进度显示
-
-## 使用方法
-
-### 处理当前目录的所有MP3文件
+### Basic Usage
 
 ```bash
+# Process all MP3 files in current directory (interactive mode)
 python mp3_labeler.py
-```
 
-### 处理指定目录
-
-```bash
+# Process specific directory
 python mp3_labeler.py -d /path/to/music
+
+# Auto mode (skip confirmation)
+python mp3_labeler.py --auto
+
+# Disable AI features
+python mp3_labeler.py --no-ai
 ```
 
-### 处理单个文件
+### AI Configuration (Optional but Recommended)
 
 ```bash
+# Run configuration wizard
+python config_handler.py
+
+# Follow the prompts to get your free Gemini API key
+# Visit: https://aistudio.google.com/app/apikey
+```
+
+---
+
+## 📖 Supported Filename Formats
+
+- `Artist-Title.mp3` (Recommended)
+  - Example: `陈奕迅-十年.mp3`
+- `Artist-Title(Comment).mp3`
+  - Example: `陈奕迅-稳稳的幸福(电影《xxx》主题曲).mp3`
+- Multiple artists: `Artist1、Artist2-Title.mp3`
+  - Example: `张靓颖、韩庚-有多少爱可以重来.mp3`
+
+**Note**: Content in parentheses is automatically written to the ID3 Comment field.
+
+---
+
+## 🔄 Workflow
+
+```
+Filename Parsing
+        ↓
+Audio Fingerprinting (if needed)
+        ↓
+🤖 AI Metadata Retrieval (Preferred)
+   OR  ↓
+Traditional APIs (Fallback)
+        ↓
+Album Cover Search (Multi-Strategy)
+        ↓
+Human Confirmation (if enabled)
+        ↓
+Write ID3v2.3 Tags
+```
+
+### AI vs Traditional Mode
+
+| Feature | AI Mode | Traditional Mode |
+|---------|---------|------------------|
+| **Metadata Accuracy** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ |
+| **Lyrics Quality** | ⭐⭐⭐⭐⭐ | ⭐⭐⭐ |
+| **Artist Formatting** | ✅ Auto | ❌ Manual |
+| **Context Detection** | ✅ Yes | ❌ No |
+| **Speed** | Medium | Fast |
+| **Cost** | Free tier available | Free |
+| **Offline Capability** | ❌ No | ❌ No |
+
+---
+
+## 🛠️ Advanced Usage
+
+### Command Line Options
+
+```bash
+# Interactive mode with confirmation
+python mp3_labeler.py
+
+# Automatic mode (no confirmation)
+python mp3_labeler.py --auto
+
+# Process specific directory
+python mp3_labeler.py -d /path/to/music
+
+# Process single file
 python mp3_labeler.py -f song.mp3
+
+# Force reprocess files with existing tags
+python mp3_labeler.py --force
+
+# Disable AI features
+python mp3_labeler.py --no-ai
+
+# Combine options
+python mp3_labeler.py -d ~/Music --auto --force
 ```
 
-### 自动模式（跳过人工确认）
+### Test Individual Modules
 
 ```bash
-python mp3_labeler.py -d /path/to/music --auto
-```
+# Test AI metadata fetching
+python ai_metadata_fetcher.py "Title" "Artist"
 
-## 工作流程
-
-```
-1. 从文件名提取歌曲信息
-   ↓
-2. 如果置信度低，使用音频指纹识别
-   ↓
-3. 从MusicBrainz获取完整元数据（专辑、年份、风格等）
-   ↓
-4. 从网络获取歌词
-   ↓
-5. 下载专辑封面图片
-   ↓
-6. 人工确认（自动模式跳过此步骤）
-   ↓
-7. 写入ID3v2.3标签（UTF-16编码，包含APIC封面帧）
-```
-
-## 处理策略
-
-### 优先级顺序
-
-1. **文件名解析**：首先尝试从文件名提取信息
-2. **音频指纹**：文件名无法确定时，使用音频指纹识别
-3. **人工审核**：自动识别失败时，提供交互式确认
-4. **手动输入**：用户可手动输入正确的歌曲信息
-
-### 元数据选择
-
-- **专辑版本**：自动选择最早的发行版本
-- **音乐风格**：从MusicBrainz获取标准分类
-- **歌词**：优先获取带时间轴的LRC格式
-
-## 测试各模块
-
-### 测试文件名解析
-
-```bash
+# Test filename parser
 python filename_parser.py
+
+# Test audio fingerprinting
+python audio_fingerprint.py song.mp3
+
+# Test metadata fetcher
+python metadata_fetcher.py "Title" "Artist"
+
+# Test lyrics fetcher
+python lyrics_fetcher.py "Title" "Artist"
+
+# Test ID3 handler
+python id3_handler.py song.mp3
 ```
 
-### 测试音频指纹识别
+---
 
-```bash
-python audio_fingerprint.py /path/to/song.mp3
-```
-
-### 测试元数据获取
-
-```bash
-python metadata_fetcher.py "十年" "陈奕迅"
-```
-
-### 测试歌词获取
-
-```bash
-python lyrics_fetcher.py "十年" "陈奕迅"
-```
-
-### 测试ID3标签读写
-
-```bash
-python id3_handler.py /path/to/song.mp3
-```
-
-## 项目结构
+## 📊 Project Structure
 
 ```
 mp3-labeler/
-├── mp3_labeler.py          # 主程序
-├── filename_parser.py      # 文件名解析模块
-├── audio_fingerprint.py    # 音频指纹识别模块
-├── metadata_fetcher.py     # 元数据获取模块
-├── lyrics_fetcher.py       # 歌词获取模块
-├── id3_handler.py          # ID3标签读写模块
-├── human_review.py         # 人工审核交互模块
-├── requirements.txt        # 依赖包列表
-└── README.md               # 使用说明
+├── mp3_labeler.py              # Main program
+├── ai_metadata_fetcher.py      # AI metadata module (New!)
+├── config_handler.py            # Configuration manager (New!)
+├── metadata_fetcher.py          # MusicBrainz API
+├── lyrics_fetcher.py            # Lyrics fetching
+├── filename_parser.py           # Filename parsing
+├── audio_fingerprint.py         # Acoustid fingerprinting
+├── id3_handler.py               # ID3 tag read/write
+├── human_review.py              # Interactive review
+├── config.example.json          # Configuration template
+├── requirements.txt             # Dependencies
+├── README.md                    # This file
+└── README_CN.md                 # Chinese documentation
 ```
 
-## ID3标签字段映射
+---
 
-| ID3v2.3帧 | 含义 | 示例 |
-|-----------|------|------|
-| TIT2 | 歌曲标题 | 十年 |
-| TPE1 | 歌手 | 陈奕迅 |
-| TALB | 专辑 | 黑·白·灰 |
-| TCON | 音乐风格 | 流行 |
-| TDRC | 年份 | 2003 |
-| TRCK | 音轨号 | 01 |
-| USLT | 歌词 | 歌词文本 |
-| APIC | 专辑封面 | 图片数据（JPEG/PNG） |
+## 🔧 Configuration
 
-## 注意事项
+### AI API Setup
 
-1. **网络连接**：需要联网以获取元数据和歌词
-2. **API限制**：MusicBrainz和Acoustid有请求频率限制
-3. **备份建议**：处理前建议备份原始文件
-4. **编码问题**：工具会自动修复乱码的ID3标签
+1. **Get Gemini API Key** (Free):
+   - Visit: https://aistudio.google.com/app/apikey
+   - Create a new project
+   - Generate API key
+   - Run: `python config_handler.py`
+   - Paste your API key
 
-## 常见问题
+2. **Configuration File** (`config.json`):
+   ```json
+   {
+     "gemini_api_key": "your_api_key_here",
+     "gemini_enabled": true,
+     "gemini_model": "gemini-2.5-flash"
+   }
+   ```
 
-### Q: 音频指纹识别失败怎么办？
+**Security Note**: `config.json` is automatically added to `.gitignore` and will NOT be uploaded to GitHub.
 
-A: 可能的原因：
-- 音频质量太低
-- 歌曲太冷门，数据库中没有
-- 网络连接问题
+---
 
-解决方案：
-- 使用人工确认模式
-- 手动输入歌曲信息
+## 📋 ID3 Tag Mapping
 
-### Q: 如何处理已有的ID3标签？
+| ID3v2.3 Frame | Description | Example |
+|---------------|-------------|---------|
+| TIT2 | Title | 把悲伤留给自己 |
+| TPE1 | Artist | 陈升 |
+| TALB | Album | 私奔 |
+| TDRC | Year | 1994 |
+| TCON | Genre | Mandopop |
+| TRCK | Track Number | 03 |
+| COMM | Comment | 电影《xxx》主题曲 |
+| USLT | Lyrics | [Unsynchronized lyrics] |
+| APIC | Cover Art | [JPEG/PNG image] |
 
-A: 工具会跳过已有有效标签的文件。如果想重新处理，需要先删除原有标签。
+---
 
-### Q: 歌词获取失败怎么办？
+## ⚠️ Important Notes
 
-A: 可能是歌曲太新或太冷门。可以手动下载歌词文件（.lrc）并放在同目录下。
+### Privacy & Security
+- ✅ `config.json` is excluded from version control
+- ✅ API keys are never shared or uploaded
+- ✅ All network requests use HTTPS
 
-## 开发说明
+### API Limitations
+- **Gemini API**: 15 requests/minute (free tier)
+- **MusicBrainz**: 1 request/second
+- **Acoustid**: Rate limited
 
-### 添加新的歌词源
+### Best Practices
+1. **Backup your files** before batch processing
+2. **Test with a few files** first using interactive mode
+3. **Use `--auto` mode** only after verifying results
+4. **Check AI statistics** after processing to monitor success rate
 
-在 `lyrics_fetcher.py` 中添加新的 `_fetch_from_xxx` 方法。
+---
 
-### 添加新的元数据源
+## ❓ FAQ
 
-在 `metadata_fetcher.py` 中扩展 `search_metadata` 方法。
+### Q: AI returns 503 error?
 
-## 许可证
+**A**: This is normal API overload. The tool automatically retries up to 3 times with exponential backoff (2s, 4s, 6s).
 
-MIT License
+### Q: Album cover not found?
 
-## 贡献
+**A**: Some albums (especially live performances, variety shows) may not be in MusicBrainz. You can:
+- Use MP3tag software to manually add covers
+- The tool provides search keywords suggested by AI
+- Add covers later after processing
 
-欢迎提交Issue和Pull Request！
+### Q: How to disable AI?
 
-## 更新日志
+**A**: Use `--no-ai` flag or set `"gemini_enabled": false` in `config.json`.
+
+### Q: AI provides incorrect metadata?
+
+**A**:
+- Use interactive mode to edit before writing
+- Use `--no-ai` to fallback to traditional methods
+- AI improves with better artist/title information
+
+### Q: Can I use offline?
+
+**A**: No. This tool requires internet for:
+- AI API requests
+- MusicBrainz metadata
+- Lyrics fetching
+- Cover image downloads
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome! Please feel free to submit issues and pull requests.
+
+### Areas for Contribution
+- Add new lyrics sources
+- Support for more audio formats (FLAC, M4A, etc.)
+- Additional metadata providers
+- UI improvements
+- Documentation improvements
+
+---
+
+## 📜 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+---
+
+## 🙏 Acknowledgments
+
+- **Google Gemini API** for AI-powered metadata extraction
+- **MusicBrainz** for comprehensive music database
+- **Acoustid** for audio fingerprinting
+- **Mutagen** for ID3 tag handling
+
+---
+
+## 📝 Changelog
+
+### v2.0.0 (2025-01-07)
+- ✨ **NEW**: AI-powered metadata retrieval using Gemini API
+- ✨ **NEW**: Intelligent artist formatting for collaborations
+- ✨ **NEW**: Automatic context detection (movie themes, etc.)
+- ✨ **NEW**: Configuration management system
+- ✨ **NEW**: Auto-retry mechanism for API failures
+- ✨ **NEW**: Multi-strategy album cover search
+- 📝 Documentation improvements
+- 🐛 Bug fixes and performance improvements
 
 ### v1.0.0 (2025-01-05)
-- ✨ 初始版本发布
-- ✅ 支持文件名解析
-- ✅ 支持音频指纹识别
-- ✅ 支持MusicBrainz元数据获取
-- ✅ 支持歌词下载
-- ✅ 支持ID3v2.3标签写入
-- ✅ 支持人工审核
+- ✅ Initial release
+- ✅ Filename parsing
+- ✅ Audio fingerprinting
+- ✅ MusicBrainz integration
+- ✅ Lyrics fetching
+- ✅ ID3v2.3 tag writing
+- ✅ Human review mode
+
+---
+
+## 📧 Contact
+
+For questions, suggestions, or issues:
+- Open an issue on GitHub
+- Check the [中文文档](README_CN.md) for Chinese users
+
+---
+
+<div align="center">
+
+**⭐ Star this repo if it helps you!**
+
+Made with ❤️ by [Your Name]
+
+</div>

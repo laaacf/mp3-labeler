@@ -375,6 +375,178 @@ class MetadataFetcher:
             # 静默失败，不打印错误
             return None
 
+    def search_cover_by_ai_metadata(self, artist: str, album: str, title: str) -> Optional[bytes]:
+        """
+        使用 AI 提供的歌手名和专辑名搜索封面图
+
+        策略：
+        1. 优先使用 MusicBrainz 搜索专辑封面（使用 AI 提供的精确信息）
+        2. 如果失败，回退到搜索歌手图片
+
+        Args:
+            artist: 歌手名（由 AI 提供，可能已格式化）
+            album: 专辑名（由 AI 提供）
+            title: 歌曲标题
+
+        Returns:
+            图片二进制数据，失败返回 None
+        """
+        if not artist:
+            return None
+
+        print(f"  🔍 使用 AI 提供的信息搜索封面...")
+        print(f"     歌手: {artist}")
+        if album:
+            print(f"     专辑: {album}")
+
+        # 提取主歌手（处理合唱情况）
+        primary_artist = self._extract_primary_artist(artist)
+        if primary_artist != artist:
+            print(f"     ℹ️  使用主歌手 '{primary_artist}' 搜索")
+
+        try:
+            # 策略 1: 使用歌手名和专辑名在 MusicBrainz 中精确搜索
+            if album:
+                print(f"  📌 策略 1: 搜索专辑封面...")
+                cover_data = self._search_album_cover_in_musicbrainz(primary_artist, album, title)
+                if cover_data:
+                    print(f"  ✓ 成功获取专辑封面")
+                    return cover_data
+                else:
+                    print(f"  ⚠️  未找到专辑封面")
+
+            # 策略 2: 回退到搜索歌手的专辑封面
+            print(f"  📌 策略 2: 搜索歌手专辑封面...")
+            cover_data = self.search_artist_image(primary_artist)
+            if cover_data:
+                print(f"  ✓ 使用歌手专辑封面")
+                return cover_data
+
+            # 策略 3: 尝试仅用歌手和歌名搜索录音的专辑
+            print(f"  📌 策略 3: 通过歌曲查找专辑封面...")
+            cover_data = self._search_recording_cover(primary_artist, title)
+            if cover_data:
+                print(f"  ✓ 找到歌曲所属专辑封面")
+                return cover_data
+
+            print(f"  ⚠️  所有策略均未找到封面")
+            print(f"  💡 提示: 您可以稍后使用 MP3tag 等软件手动添加封面")
+
+            return None
+
+        except Exception as e:
+            print(f"  ⚠️  封面搜索异常: {str(e)}")
+            return None
+
+    def _extract_primary_artist(self, artist: str) -> str:
+        """
+        从歌手名中提取主歌手（处理合唱情况）
+
+        Args:
+            artist: 歌手名（可能包含多个歌手）
+
+        Returns:
+            主歌手名
+        """
+        if not artist:
+            return ""
+
+        # 分隔符：,（半角逗号+空格）、（顿号）、&、/ 等
+        separators = [', ', '、', '&', '/', ' feat.', ' with ']
+
+        for sep in separators:
+            if sep in artist:
+                return artist.split(sep)[0].strip()
+
+        return artist
+
+    def _search_album_cover_in_musicbrainz(self, artist: str, album: str, title: str) -> Optional[bytes]:
+        """
+        在 MusicBrainz 中搜索专辑封面
+
+        Args:
+            artist: 歌手名
+            album: 专辑名
+            title: 歌曲标题（用于进一步验证）
+
+        Returns:
+            图片二进制数据，失败返回 None
+        """
+        try:
+            import time
+            time.sleep(1)  # 避免API速率限制
+
+            # 搜索专辑
+            query = f'release:"{album}" AND artist:"{artist}"'
+            result = musicbrainzngs.search_releases(
+                query=query,
+                limit=5
+            )
+
+            if not result.get('release-list'):
+                return None
+
+            # 遍历搜索结果，尝试下载封面
+            for release in result['release-list']:
+                release_id = release.get('id')
+                if not release_id:
+                    continue
+
+                # 构建 Cover Art Archive URL
+                cover_url = f"https://coverartarchive.org/release/{release_id}/front"
+
+                # 尝试下载封面
+                cover_data = self.download_cover_image(cover_url)
+                if cover_data:
+                    return cover_data
+
+            return None
+
+        except Exception as e:
+            return None
+
+    def _search_recording_cover(self, artist: str, title: str) -> Optional[bytes]:
+        """
+        通过歌曲搜索录音，获取其专辑封面
+
+        Args:
+            artist: 歌手名
+            title: 歌曲标题
+
+        Returns:
+            图片二进制数据，失败返回 None
+        """
+        try:
+            import time
+            time.sleep(1)  # 避免API速率限制
+
+            # 搜索录音
+            query = f'recording:"{title}" AND artist:"{artist}"'
+            result = musicbrainzngs.search_recordings(
+                query=query,
+                limit=5
+            )
+
+            if not result.get('recording-list'):
+                return None
+
+            # 遍历搜索结果
+            for recording in result['recording-list']:
+                # 检查是否有发行信息
+                if 'release-list' in recording and recording['release-list']:
+                    release_id = recording['release-list'][0].get('id')
+                    if release_id:
+                        # 尝试下载封面
+                        cover_url = f"https://coverartarchive.org/release/{release_id}/front"
+                        cover_data = self.download_cover_image(cover_url)
+                        if cover_data:
+                            return cover_data
+
+            return None
+
+        except Exception as e:
+            return None
+
 
 # 测试代码
 if __name__ == '__main__':

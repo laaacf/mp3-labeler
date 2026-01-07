@@ -46,3 +46,7 @@ Thumbs.db
 
 # 项目特定
 memory.md
+
+# API Keys and sensitive configuration
+config.json
+.env

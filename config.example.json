@@ -1,0 +1,5 @@
+{
+  "gemini_api_key": "您的_Gemini_API_Key_在这里",
+  "gemini_enabled": true,
+  "notes": "复制此文件为 config.json 并填入您的 API Key"
+}

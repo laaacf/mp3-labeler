@@ -6,7 +6,7 @@ ID3标签读写模块
 读取和写入MP3文件的ID3标签
 """
 
-from mutagen.id3 import ID3, TIT2, TPE1, TALB, TCON, TDRC, TRCK, USLT, TORY, TYER, APIC
+from mutagen.id3 import ID3, TIT2, TPE1, TALB, TCON, TDRC, TRCK, USLT, TORY, TYER, APIC, COMM
 from mutagen.mp3 import MP3
 from typing import Dict, Optional, List
 import os
@@ -35,7 +35,8 @@ class ID3Handler:
                 'genre': 音乐风格,
                 'year': 年份,
                 'track': 音轨号,
-                'lyrics': 歌词
+                'lyrics': 歌词,
+                'comment': 备注
             }
         """
         if not os.path.exists(mp3_file):
@@ -51,7 +52,8 @@ class ID3Handler:
                 'genre': None,
                 'year': None,
                 'track': None,
-                'lyrics': None
+                'lyrics': None,
+                'comment': None
             }
 
             # 读取各个标签字段
@@ -92,6 +94,16 @@ class ID3Handler:
                             tags['lyrics'] = str(uslt.text[0])
                             break
 
+                # 备注
+                if 'COMM::eng' in audio:
+                    tags['comment'] = str(audio['COMM::eng'])
+                elif 'COMM' in audio:
+                    # 处理不带语言代码的COMM帧
+                    for comm in audio.getall('COMM'):
+                        if comm.text:
+                            tags['comment'] = str(comm.text[0])
+                            break
+
             return tags
 
         except Exception as e:
@@ -111,6 +123,7 @@ class ID3Handler:
                 - year: 年份
                 - track: 音轨号
                 - lyrics: 歌词（纯文本或LRC格式）
+                - comment: 备注
             cover_data: 封面图片二进制数据（可选）
             cover_mime: 封面图片MIME类型（如 'image/jpeg'）（可选）
 
@@ -166,6 +179,15 @@ class ID3Handler:
                     lang='eng',
                     desc='',
                     text=lyrics
+                )
+
+            # 写入备注
+            if metadata.get('comment'):
+                tags['COMM:eng'] = COMM(
+                    encoding=self.encoding,
+                    lang='eng',
+                    desc='',
+                    text=metadata['comment']
                 )
 
             # 写入封面图片
